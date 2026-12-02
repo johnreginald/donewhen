@@ -126,7 +126,7 @@ test('sessionsLine is empty without sessions, else count, tokens, cost', () => {
 	assert.equal(sessionsLine({ sessions: 0, tokens: 0, costUsd: 0 }), '');
 	assert.equal(
 		sessionsLine({ sessions: 4, tokens: 1234567, costUsd: 18.2 }),
-		'Sessions: 4 · 1,234,567 tokens · $18.20'
+		'Sessions: 4 · 1.2M tokens · $18.20'
 	);
 	assert.equal(sessionsLine({ sessions: 1, tokens: 1, costUsd: 0 }), 'Sessions: 1 · 1 tokens · $0.00');
 });

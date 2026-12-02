@@ -16,6 +16,7 @@
 		KINDS,
 		COORDINATOR
 	} from '$lib/sessions.js';
+	import { tokens } from '$lib/format.js';
 	import { issueInfo } from '$lib/sessions_issues.js';
 	import KindCostChart from '$components/KindCostChart.svelte';
 	import BarList from '$components/BarList.svelte';
@@ -89,12 +90,12 @@
 {:else}
 	<div class="tiles" class:dim={loading}>
 		<div class="tile"><span class="rh">Cost (US$)</span><span class="tv">{fmtCost(totals.costUsd)}</span></div>
-		<div class="tile"><span class="rh">Tokens</span><span class="tv">{fmtInt(totals.tokens)}</span></div>
+		<div class="tile"><span class="rh">Tokens</span><span class="tv" title={fmtInt(totals.tokens)}>{tokens(totals.tokens)}</span></div>
 		<div class="tile"><span class="rh">Sessions</span><span class="tv">{fmtInt(totals.sessions)}</span></div>
 		<div class="tile"><span class="rh">Agent runs</span><span class="tv">{fmtInt(totals.runs)}</span></div>
 		<div class="tile"><span class="rh">Cache-read share of cost</span><span class="tv">{totals.cacheShare.toFixed(1)}%</span></div>
 		<div class="tile">
-			<span class="rh">Avg context per message</span><span class="tv">{fmtInt(totals.avgContext)}</span>
+			<span class="rh">Avg context per message</span><span class="tv" title={fmtInt(totals.avgContext)}>{tokens(totals.avgContext)}</span>
 			<span class="tsub">cache-read tokens</span>
 		</div>
 	</div>

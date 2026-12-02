@@ -11,12 +11,30 @@ export function rel(iso) {
 	return new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
 }
 
-// tokens renders a count the way Paperclip does: 950, 27.4k, 1.2M.
+// Units from largest to smallest. A count is written in the largest unit that
+// has a whole part, so 719,073,489 is "719.1M" and not "0.7B".
+const TOKEN_UNITS = [
+	[1e12, 'T'],
+	[1e9, 'B'],
+	[1e6, 'M'],
+	[1e3, 'k']
+];
+
+// tokens renders a token count compactly: 950, 9.5k, 218.3k, 719.1M, 10.9B.
+// One decimal, dropped when it is .0, so 100,000,000 is "100M". The rounding
+// happens before the unit is chosen: 999,999 rounds up to "1M", not "1000k".
 export function tokens(n) {
-	if (!n) return '0';
-	if (n < 1000) return String(n);
-	if (n < 1_000_000) return (n / 1000).toFixed(n < 10_000 ? 1 : 0).replace(/\.0$/, '') + 'k';
-	return (n / 1_000_000).toFixed(1).replace(/\.0$/, '') + 'M';
+	const v = Number(n) || 0;
+	if (v < 1000) return String(v);
+	let i = TOKEN_UNITS.findIndex(([div]) => v >= div);
+	let [div, unit] = TOKEN_UNITS[i];
+	let s = (v / div).toFixed(1);
+	if (Number(s) >= 1000 && i > 0) {
+		// The rounding carried into the next unit up.
+		[div, unit] = TOKEN_UNITS[i - 1];
+		s = (v / div).toFixed(1);
+	}
+	return s.replace(/\.0$/, '') + unit;
 }
 
 // duration renders the time between two timestamps: 42s, 3m 5s, 1h 2m.

@@ -6,7 +6,7 @@
 	// kind and the session's agent runs.
 	import { getContext } from 'svelte';
 	import { api } from '$lib/api.js';
-	import { duration } from '$lib/format.js';
+	import { duration, tokens } from '$lib/format.js';
 	import { fmtInt, fmtCost, withShare, shortProject, modelLabel, query, oneLineKeys, KINDS } from '$lib/sessions.js';
 	import SessionsEmpty from '$components/SessionsEmpty.svelte';
 	import { ChevronRight } from '@lucide/svelte';
@@ -99,7 +99,7 @@
 				<div class="gr bk" role="row">
 					<span role="cell" class="cut main" title={tab === 'project' ? r.key : undefined}>{tab === 'project' ? shortProject(r.key) : r.key}</span>
 					<span role="cell" class="num">{fmtInt(r.sessions)}</span>
-					<span role="cell" class="num">{fmtInt(r.tokens)}</span>
+					<span role="cell" class="num" title={fmtInt(r.tokens)}>{tokens(r.tokens)}</span>
 					<span role="cell" class="num">{fmtCost(r.costUsd)}</span>
 					<span role="cell" class="num">{r.share.toFixed(1)}%</span>
 				</div>
@@ -146,7 +146,7 @@
 					<span role="cell" class="cut">{models(s)}</span>
 					<span role="cell" class="num">{fmtInt((s.agents || []).length)}</span>
 					<span role="cell" class="num">{duration(s.startedAt, s.endedAt)}</span>
-					<span role="cell" class="num">{fmtInt(s.tokens)}</span>
+					<span role="cell" class="num" title={fmtInt(s.tokens)}>{tokens(s.tokens)}</span>
 					<span role="cell" class="num">{fmtCost(s.costUsd)}</span>
 					{#if open.has(s.id)}
 						<div class="detail" role="cell">
@@ -157,10 +157,10 @@
 							{#each s.usage as u (u.model)}
 								<div class="ur">
 									<span class="mono">{modelLabel(u.model)}</span>
-									<span class="num">{fmtInt(u.inputTokens)}</span>
-									<span class="num">{fmtInt(u.outputTokens)}</span>
-									<span class="num">{fmtInt(u.cacheReadTokens)}</span>
-									<span class="num">{fmtInt(u.cacheWriteTokens)}</span>
+									<span class="num" title={fmtInt(u.inputTokens)}>{tokens(u.inputTokens)}</span>
+									<span class="num" title={fmtInt(u.outputTokens)}>{tokens(u.outputTokens)}</span>
+									<span class="num" title={fmtInt(u.cacheReadTokens)}>{tokens(u.cacheReadTokens)}</span>
+									<span class="num" title={fmtInt(u.cacheWriteTokens)}>{tokens(u.cacheWriteTokens)}</span>
 									<span class="num">{fmtCost(u.costUsd)}</span>
 								</div>
 							{/each}
@@ -178,7 +178,7 @@
 									<span><span class="tchip">{a.type || 'unknown'}</span></span>
 									<span class="cut" title={a.description}>{a.description || '—'}</span>
 									<span>{#if a.issue}<a class="key" href="/issue/{a.issue}">{a.issue}</a>{/if}</span>
-									<span class="num">{fmtInt(a.tokens)}</span>
+									<span class="num" title={fmtInt(a.tokens)}>{tokens(a.tokens)}</span>
 									<span class="num">{fmtCost(a.costUsd)}</span>
 								</div>
 							{:else}

@@ -3,6 +3,7 @@
 	// axis (US$), thin bars, a quiet grid, a hover tooltip. Kinds stack in their
 	// fixed order (KINDS) with a 2px surface gap between segments; only the top
 	// segment has the rounded end. `days`: one row per UTC day with `kinds`.
+	import { tokens } from '$lib/format.js';
 	import { fmtInt, fmtCost, niceScale, barPath, KINDS } from '$lib/sessions.js';
 
 	let { days = [] } = $props();
@@ -69,7 +70,7 @@
 <ul class="sr">
 	{#each days.filter((d) => d.costUsd > 0) as d (d.key)}
 		<li>
-			{dayLong(d.key)}: {#each KINDS as k (k.key)}{k.label} {fmtCost(costOf(d, k.key))}, {/each}total {fmtCost(d.costUsd)}, {fmtInt(d.tokens)} tokens.
+			{dayLong(d.key)}: {#each KINDS as k (k.key)}{k.label} {fmtCost(costOf(d, k.key))}, {/each}total {fmtCost(d.costUsd)}, {tokens(d.tokens)} tokens.
 		</li>
 	{/each}
 </ul>
@@ -114,7 +115,7 @@
 					<div class="trow"><span><span class="sw" style:background={k.color}></span>{k.label}</span><b>{fmtCost(costOf(d, k.key))}</b></div>
 				{/each}
 				<div class="trow tot"><span>Total</span><b>{fmtCost(d.costUsd)}</b></div>
-				<div class="trow"><span>Tokens</span><b>{fmtInt(d.tokens)}</b></div>
+				<div class="trow"><span>Tokens</span><b title={fmtInt(d.tokens)}>{tokens(d.tokens)}</b></div>
 			</div>
 		{/if}
 	{/if}

@@ -5,7 +5,7 @@
 	import { page } from '$app/stores';
 	import { goto } from '$app/navigation';
 	import { api } from '$lib/api.js';
-	import { duration } from '$lib/format.js';
+	import { duration, tokens } from '$lib/format.js';
 	import { fmtInt, fmtCost, query, modelLabel } from '$lib/sessions.js';
 	import SessionsEmpty from '$components/SessionsEmpty.svelte';
 
@@ -121,7 +121,7 @@
 					<span role="cell" class="cut mono">{modelLabel(r.model)}</span>
 					<span role="cell" class="num">{duration(r.startedAt, r.endedAt)}</span>
 					<span role="cell" class="num">{fmtInt(r.messages)}</span>
-					<span role="cell" class="num">{fmtInt(r.tokens)}</span>
+					<span role="cell" class="num" title={fmtInt(r.tokens)}>{tokens(r.tokens)}</span>
 					<span role="cell" class="num cost">{fmtCost(r.costUsd)}</span>
 				</div>
 			{:else}

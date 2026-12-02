@@ -5,6 +5,7 @@
 	import { getContext } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { api } from '$lib/api.js';
+	import { tokens } from '$lib/format.js';
 	import { fmtInt, fmtCost, query, ticketRows } from '$lib/sessions.js';
 	import { issueInfo } from '$lib/sessions_issues.js';
 	import StateIcon from '$components/StateIcon.svelte';
@@ -105,7 +106,7 @@
 						<span class="bar" aria-hidden="true"><span style:width="{maxShare > 0 ? (r.share / maxShare) * 100 : 0}%"></span></span>
 						<span class="tv">{fmtCost(r.costUsd)}</span>
 					</span>
-					<span role="cell" class="num">{fmtInt(r.tokens)}</span>
+					<span role="cell" class="num" title={fmtInt(r.tokens)}>{tokens(r.tokens)}</span>
 					<span role="cell" class="num faint">{day(r.lastAt)}</span>
 				</div>
 			{/each}

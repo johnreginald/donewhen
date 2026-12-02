@@ -83,7 +83,7 @@ test('insights: each rule shows only above its threshold', () => {
 	assert.deepEqual(out, [
 		'Cache reads are 81% of cost: long sessions re-read their whole context on every message.',
 		'The coordinator spent 58%; builders 27%; reviewers 11%; others 4%.',
-		'Average context is 412,000 tokens per message: start a new session sooner.',
+		'Average context is 412k tokens per message: start a new session sooner.',
 		'BIZ-9 alone took 40% of the cost ($40.00).',
 		'Reviews cost 41% as much as builds ($11.00 against $27.00).'
 	]);

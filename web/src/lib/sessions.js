@@ -1,6 +1,8 @@
 // Display and data-shaping helpers for the Sessions page. Everything here is
 // pure: no DOM, no fetch. Dates are UTC, like the server's day grouping.
 
+import { tokens } from './format.js';
+
 export const ISSUE_NONE = 'No ticket';
 
 export const RANGES = [
@@ -119,7 +121,7 @@ export function barPath(x, y, w, h) {
 // sessionsLine is the one line on the issue page. Empty means: show nothing.
 export function sessionsLine(row) {
 	if (!row || !row.sessions) return '';
-	return `Sessions: ${fmtInt(row.sessions)} · ${fmtInt(row.tokens)} tokens · ${fmtCost(row.costUsd)}`;
+	return `Sessions: ${fmtInt(row.sessions)} · ${tokens(row.tokens)} tokens · ${fmtCost(row.costUsd)}`;
 }
 
 // query builds a query string from the set values only.
@@ -220,7 +222,7 @@ export function insights({ totals, kinds = [], types = [], tickets = [] }) {
 	}
 
 	if ((totals.avgContext || 0) >= INSIGHT.avgContext) {
-		out.push(`Average context is ${fmtInt(totals.avgContext)} tokens per message: start a new session sooner.`);
+		out.push(`Average context is ${tokens(totals.avgContext)} tokens per message: start a new session sooner.`);
 	}
 
 	const top = [...tickets].filter((t) => t.key && !t.coordinator).sort((a, b) => b.costUsd - a.costUsd)[0];
