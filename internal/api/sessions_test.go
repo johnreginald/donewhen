@@ -91,6 +91,48 @@ func (e *testEnv) countRows(t *testing.T, table, wsID string) int {
 	return n
 }
 
+func TestSessionsCostFromTheImporter(t *testing.T) {
+	e := newEnv(t, config.Config{})
+	owner, _ := e.user("")
+	w := e.workspace(owner)
+	ai := bearer(e.token(owner, w.ID))
+
+	// The importer's own cost is kept, even for a model the table cannot price.
+	mine := msg("m1", "opencode-go/deepseek-v4.1-flash", "2026-11-01T10:05:00Z", 97_946_975, 26_655_657, 0, 0, 0)
+	mine["costUsd"] = 12.5
+	// No cost sent: the server prices it. Opus 5.5, 1M input = $4.
+	table := msg("m2", "claude-opus-5-5", "2026-11-01T10:06:00Z", 1_000_000, 0, 0, 0, 0)
+	body := sessionBody("", "2026-11-01T10:00:00Z", "2026-11-01T11:00:00Z", mine, table)
+	r := e.do("PUT", "/api/sessions/sess-cost", body, ai)
+	if r.Code != 200 {
+		t.Fatalf("put: %d %s", r.Code, r.Body.String())
+	}
+	if s := decodeSession(t, r); !near(s.CostUSD, 16.5) {
+		t.Fatalf("cost = %v, want 12.5 + 4", s.CostUSD)
+	}
+
+	// An explicit 0 is a real zero, not "not sent": the plan billed nothing for
+	// these tokens, and the table prices none of them.
+	free := msg("m3", "opencode/space-bunny-free", "2026-11-01T10:07:00Z", 21_835_556, 0, 930_898_436, 0, 0)
+	free["costUsd"] = 0
+	freeBody := sessionBody("", "2026-11-01T10:00:00Z", "2026-11-01T11:00:00Z", free)
+	r = e.do("PUT", "/api/sessions/sess-free", freeBody, ai)
+	if r.Code != 200 {
+		t.Fatalf("put free: %d %s", r.Code, r.Body.String())
+	}
+	if s := decodeSession(t, r); s.CostUSD != 0 {
+		t.Fatalf("free cost = %v, want 0", s.CostUSD)
+	}
+
+	// A negative cost is refused.
+	bad := msg("m4", "claude-opus-5-5", "2026-11-01T10:08:00Z", 1, 1, 0, 0, 0)
+	bad["costUsd"] = -1.0
+	badBody := sessionBody("", "2026-11-01T10:00:00Z", "2026-11-01T11:00:00Z", bad)
+	if r := e.do("PUT", "/api/sessions/sess-bad-cost", badBody, ai); r.Code != 400 {
+		t.Fatalf("negative cost: %d %s, want 400", r.Code, r.Body.String())
+	}
+}
+
 func TestSessionsPutIsAdditiveAndIdempotent(t *testing.T) {
 	e := newEnv(t, config.Config{})
 	owner, _ := e.user("")

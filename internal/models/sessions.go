@@ -96,7 +96,12 @@ type SessionMessage struct {
 	CacheWrite5mTokens int64     `json:"cacheWrite5mTokens"`
 	CacheWrite1hTokens int64     `json:"cacheWrite1hTokens"`
 	CostUSD            float64   `json:"costUsd"`
-	AgentID            string    `json:"agentId,omitempty"` // the subagent run that made it; "" is the coordinator
+	// CostGiven says the importer sent this message's cost, so the server keeps
+	// it instead of pricing it from the model table. An explicit 0 is a real
+	// zero: OpenCode's plan providers bill nothing for tokens they include.
+	// The Claude Code importer never sets it.
+	CostGiven bool   `json:"-"`
+	AgentID   string `json:"agentId,omitempty"` // the subagent run that made it; "" is the coordinator
 }
 
 // Tokens is the sum of the four counts.

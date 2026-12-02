@@ -50,6 +50,11 @@ type sessionMessageReq struct {
 	CacheWrite5mTokens int64     `json:"cacheWrite5mTokens"`
 	CacheWrite1hTokens int64     `json:"cacheWrite1hTokens"`
 	AgentID            string    `json:"agentId"` // the subagent run; empty for the coordinator
+	// CostUSD is the importer's own cost for this message, when it knows it.
+	// Absent, the server prices the message from the model table. A pointer so
+	// an explicit 0 (a model a plan bills nothing for) is not read as "not
+	// sent". OpenCode records a cost per message; Claude Code does not.
+	CostUSD *float64 `json:"costUsd"`
 }
 
 func writeInvalidSession(w http.ResponseWriter, msg string) {
@@ -72,11 +77,15 @@ func (s *Server) handlePutSession(w http.ResponseWriter, r *http.Request) {
 	}
 	msgs := make([]models.SessionMessage, 0, len(req.Messages))
 	for _, m := range req.Messages {
-		msgs = append(msgs, models.SessionMessage{
+		msg := models.SessionMessage{
 			ID: m.ID, Model: m.Model, At: m.At, Branch: m.Branch, InputTokens: m.InputTokens, OutputTokens: m.OutputTokens,
 			CacheReadTokens: m.CacheReadTokens, CacheWrite5mTokens: m.CacheWrite5mTokens, CacheWrite1hTokens: m.CacheWrite1hTokens,
 			AgentID: strings.TrimSpace(m.AgentID),
-		})
+		}
+		if m.CostUSD != nil {
+			msg.CostUSD, msg.CostGiven = *m.CostUSD, true
+		}
+		msgs = append(msgs, msg)
 	}
 	agents := make([]models.SessionAgent, 0, len(req.Agents))
 	for _, a := range req.Agents {

@@ -57,7 +57,9 @@ func (s *Service) SaveSession(ctx context.Context, wsID string, in models.AgentS
 		}
 	}
 	for i := range msgs {
-		msgs[i].CostUSD = models.MessageCost(msgs[i])
+		if !msgs[i].CostGiven { // an importer that sends a cost knows it better than the table
+			msgs[i].CostUSD = models.MessageCost(msgs[i])
+		}
 		msgs[i].IssueKey = ""
 		if keys := models.IssueKeysFromBranch(msgs[i].Branch); len(keys) > 0 {
 			msgs[i].IssueKey = keys[0]
@@ -187,6 +189,9 @@ func cleanSession(in *models.AgentSession, msgs []models.SessionMessage) error {
 		if m.InputTokens < 0 || m.OutputTokens < 0 || m.CacheReadTokens < 0 ||
 			m.CacheWrite5mTokens < 0 || m.CacheWrite1hTokens < 0 {
 			return invalidSession("token counts must not be negative")
+		}
+		if m.CostGiven && m.CostUSD < 0 {
+			return invalidSession("a message cost must not be negative")
 		}
 	}
 	return nil
