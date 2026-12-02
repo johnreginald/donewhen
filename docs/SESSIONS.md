@@ -1,10 +1,10 @@
 # Sessions and token usage
 
-DoneWhen can record every Claude Code session: its project, branch, tickets, tokens and cost. You see where tokens go without reading local files.
+DoneWhen can record every Claude Code and OpenCode session: its project, branch, tickets, tokens and cost. You see where tokens go without reading local files.
 
 ## What is sent
 
-`donewhen sessions push` reads Claude Code transcripts (`~/.claude/projects/*/*.jsonl`). It reads only these fields of each line:
+`donewhen sessions push` reads Claude Code transcripts (`~/.claude/projects/*/*.jsonl`), or OpenCode's own database with `--opencode`. It reads only these fields of each line:
 
 | Field | Used for |
 |---|---|
@@ -25,11 +25,31 @@ For each subagent transcript `<session>/subagents/**/agent-<id>.jsonl` it also r
 
 The run id is the `<id>` of the file name. A run without a meta file is still sent, with its id only. `description` is the **only free text** that leaves the machine.
 
-It **never sends message text, tool input or tool output.** The parser does not even decode them. Message ids are opaque ids, not content.
+It **never sends message text, tool input or tool output.** The parser does not even decode them. Message ids are opaque ids, not content. With `--opencode` every field comes from SQL `json_extract`, so the text is not read out of the database either.
 
 - Claude Code writes one line per content block of a message. The same `message.id` can appear on several lines. The importer sends each message once.
 - Subagent transcripts are under `<session>/subagents/`, at any depth (also `workflows/wf_*/`). Only `agent-*.jsonl` files are transcripts; `journal.jsonl` is not. Their messages go to the parent session.
 - Lines with the model `<synthetic>` are not model calls. The importer skips them.
+
+## OpenCode sessions
+
+`donewhen sessions push --opencode` reads OpenCode's own database (`$XDG_DATA_HOME/opencode/opencode.db`, else `~/.local/share/opencode/opencode.db`; change it with `--db`). It opens the file read-only, so a running OpenCode keeps working. One query reads the session rows and one per 200 sessions reads their model responses; the message text is never selected.
+
+| OpenCode | Used for |
+|---|---|
+| `session_v2.id` | the session id |
+| `session_v2.directory` | the project path |
+| `session_v2.parent_id` | the run a child session is: its messages carry the child's id as `agentId` |
+| `session_v2.agent`, `session_v2.title` | the run's type and its description — the title may name a ticket ("Research and plan MMY-61") |
+| `session_message.id` | counting each response once |
+| `message.data` → `tokens`, `cost`, `time.created` | the tokens, the cost and the time of each response |
+
+- A child session is OpenCode's subagent run, the same shape as a Claude Code subagent transcript: its messages belong to the top-level session, attributed by `agentId`. A child of a child is its own run. Only top-level sessions are sent, so no message is claimed twice.
+- Reasoning tokens count as **output tokens**: these providers charge the same rate for them.
+- A response with no model or no time is skipped: the server refuses a message without a model.
+- `--since` skips a top-level session whose whole tree last changed before the date.
+- **OpenCode records no git branch.** No message carries one, so no message earns a ticket key from a branch. Keys come from a run's description instead (the server reads `BIZ-278` in "Build BIZ-278 sessions backend"), and only when that prefix is a real issue prefix of some workspace.
+- **The cost is the one OpenCode recorded**, sent as `costUsd` when it is not zero. OpenCode prices by plan, not by list price: a token an OpenCode Go membership includes is recorded at $0, which means "nothing to charge here", not "this had no price". So a zero is left to the server, which prices a model it knows from its table — that is how a plan's tokens get a list price. A model the table does not know still costs 0. See Cost below.
 
 ## Each message counts once
 
@@ -71,12 +91,17 @@ A hub coordinator sits on one branch (say `feature/biz-102-app-list`) for days w
 
 ## Cost
 
-The server prices each model when it saves a session. The prices are in `internal/models/prices.go` (US dollars per million tokens).
+The server prices each model when it saves a session, unless the importer sent the cost with the message. The prices are in `internal/models/prices.go` (US dollars per million tokens).
 
-- Check them against https://www.anthropic.com/pricing. Prices change.
+- A message may carry `costUsd`. The importer sends it when it knows a cost of its own, and the server keeps it instead of pricing the message. Claude Code transcripts hold no cost, so the server prices those. The OpenCode importer sends the cost OpenCode recorded, but only when it is not zero: OpenCode writes 0 for a token its plan covers, which is not a price, so a 0 lets the server price the model from the table.
+- Check the table against https://www.anthropic.com/pricing. Prices change.
 - The cost is stored. A later price change does not rewrite old sessions.
-- An unknown model costs 0. The session is still saved.
-- Cache writes are priced by cache lifetime: 5-minute writes at 1.25 × input, 1-hour writes at 2 × input. The importer reads `usage.cache_creation.ephemeral_5m_input_tokens` and `ephemeral_1h_input_tokens`. When a line has no split, the whole `cache_creation_input_tokens` counts as 5-minute.
+- An unknown model costs 0. The session is still saved. A cost the importer sent is stored even when the model is unknown.
+- Cache writes are priced by cache lifetime: 5-minute writes at 1.25 × input, 1-hour writes at 2 × input. The Claude importer reads `usage.cache_creation.ephemeral_5m_input_tokens` and `ephemeral_1h_input_tokens`. When a line has no split, the whole `cache_creation_input_tokens` counts as 5-minute. OpenCode records one cache-write number, which counts as 5-minute.
+- Models other than Claude are keyed `provider/model` in the table, so two providers that serve one id at different prices stay apart. The two DeepSeek ids were checked against a recorded OpenCode total to five decimals.
+- **A model a plan includes has no cost of its own until it has a row.** The two DeepSeek ids were checked against a recorded OpenCode total to five decimals. A row is what gives a plan's tokens a list price, so add one only when that is what you want to see: `opencode-go/deepseek-v4.1-flash` has a row for exactly that reason, and it books the plan's tokens at the model's published price rather than the $0 the plan charges.
+- The longest model id prefix wins, so a row for `x/deepseek-v4.1-flash` also prices `x/deepseek-v4.1-flash-free`. Give a `-free` variant its own row with zero prices when the plan bills nothing for it.
+- Because the stored cost is the sum of what the importer knew, the cost-by-kind chart needs a price row to split it. A model with a stored cost but no row shows its total with an empty kind breakdown.
 
 ## Send sessions by hand
 
@@ -87,9 +112,12 @@ export DONEWHEN_WORKSPACE=biz             # needed when the token is not pinned 
 
 donewhen sessions push --file ~/.claude/projects/<project>/<session>.jsonl
 donewhen sessions push --dir ~/.claude/projects --since 2026-11-01
+donewhen sessions push --opencode [--db <opencode.db>] [--since 2026-11-01]
 ```
 
 - `--dir` reads every `*.jsonl` file under the folder. `--since` skips sessions whose files all last changed before that date.
+- `--opencode` reads OpenCode's database instead. `--db` names a database somewhere else; `--since` skips a top-level session whose whole tree last changed before that date.
+- Exactly one of `--file`, `--dir` and `--opencode` is required.
 - `--file` on a subagent file (`<session>/subagents/…/agent-*.jsonl`) sends it to its parent session. Any other file under `subagents/` (such as `journal.jsonl`) is refused with exit code `2`.
 - A session goes in chunks of 2,000 messages per request, so a long session stays under the body size limit.
 - It prints one line per session: `sent <id> <tokens> $<cost>`.
@@ -133,7 +161,7 @@ All three routes are behind the workspace guard. `PUT` needs an API token or a b
 
 | Method | Path | Input | Result |
 |---|---|---|---|
-| PUT | `/api/sessions/{externalId}` | `projectPath`, `gitBranch`, `issueKeys`, `startedAt`, `endedAt`, `messages[]` (`id`, `model`, `at`, `branch`, `inputTokens`, `outputTokens`, `cacheReadTokens`, `cacheWrite5mTokens`, `cacheWrite1hTokens`), at most 5,000 per request | `200` the whole saved session with `tokens` and `costUsd` |
+| PUT | `/api/sessions/{externalId}` | `projectPath`, `gitBranch`, `issueKeys`, `startedAt`, `endedAt`, `messages[]` (`id`, `model`, `at`, `branch`, `inputTokens`, `outputTokens`, `cacheReadTokens`, `cacheWrite5mTokens`, `cacheWrite1hTokens`, optional `costUsd`), at most 5,000 per request | `200` the whole saved session with `tokens` and `costUsd` |
 | GET | `/api/sessions` | `from`, `to`, `project`, `issue`, `limit` (default 100, max 500) | sessions, newest first, with usage rows and totals; `messages` is the number of messages the session holds |
 | GET | `/api/sessions/summary` | `from`, `to`, `project`, `issue`, `group=day\|project\|model\|issue\|kind\|agent_type\|agent\|ticket` | rows `{key, sessions, messages, tokens, cacheReadTokens, costUsd, …}` |
 
@@ -141,6 +169,7 @@ All three routes are behind the workspace guard. `PUT` needs an API token or a b
 - PUT is additive: the server keeps messages it already has (see above), merges the metadata (earliest start, latest end, union of ticket keys, the branch of the latest push), then rebuilds the sums.
 - A usage row has `cacheWriteTokens` (the sum) and `cacheWrite5mTokens`, `cacheWrite1hTokens`.
 - A bad body → `400` with `"code": "invalid_session"`. Unknown fields are refused. A message id may appear only once per request.
+- `costUsd` per message is optional: sent, the server stores it as the message's cost; absent, the server prices the message from `internal/models/prices.go`. A negative cost → `400`. An explicit `0` is kept: it means the provider billed nothing.
 - The server adds the ticket keys of `gitBranch` to `issueKeys`.
 - `from` and `to` take a date (`YYYY-MM-DD`, UTC) or an RFC 3339 time. A date in `to` includes that whole day.
 - **Summary sums messages, not sessions**, so every grouping adds up to the real total:

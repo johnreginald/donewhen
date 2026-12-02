@@ -30,6 +30,7 @@ import (
 const sessionsUsage = `usage:
   donewhen sessions push --file <transcript.jsonl>
   donewhen sessions push --dir <dir> [--since YYYY-MM-DD]
+  donewhen sessions push --opencode [--db <opencode.db>] [--since YYYY-MM-DD]
 
 env: DONEWHEN_URL, DONEWHEN_TOKEN (or ~/.config/donewhen/token), DONEWHEN_WORKSPACE
 `
@@ -262,6 +263,11 @@ type messagePayload struct {
 	CacheWrite5mTokens int64      `json:"cacheWrite5mTokens"`
 	CacheWrite1hTokens int64      `json:"cacheWrite1hTokens"`
 	AgentID            string     `json:"agentId,omitempty"` // the subagent run; none for the coordinator
+	// CostUSD is sent only when the importer knows the cost (OpenCode records
+	// one per message). Absent, the server prices the message from its model
+	// table. A pointer so an explicit 0 — a model a plan bills nothing for — is
+	// not read as "not sent".
+	CostUSD *float64 `json:"costUsd,omitempty"`
 }
 
 func payloadFor(s models.AgentSession, msgs []models.SessionMessage, agents []agentPayload) sessionPayload {
@@ -277,6 +283,10 @@ func payloadFor(s models.AgentSession, msgs []models.SessionMessage, agents []ag
 		mp := messagePayload{ID: m.ID, Model: m.Model, Branch: m.Branch, InputTokens: m.InputTokens, OutputTokens: m.OutputTokens,
 			CacheReadTokens: m.CacheReadTokens, CacheWrite5mTokens: m.CacheWrite5mTokens, CacheWrite1hTokens: m.CacheWrite1hTokens,
 			AgentID: m.AgentID}
+		if m.CostGiven {
+			cost := m.CostUSD
+			mp.CostUSD = &cost
+		}
 		if !m.At.IsZero() {
 			at := m.At
 			mp.At = &at
@@ -520,8 +530,17 @@ func runSessions(args []string, env func(string) string, stdout, stderr io.Write
 	fl.SetOutput(stderr)
 	file := fl.String("file", "", "one transcript (.jsonl)")
 	dir := fl.String("dir", "", "a folder of transcripts, e.g. ~/.claude/projects")
-	since := fl.String("since", "", "with --dir: skip files last changed before this date (YYYY-MM-DD)")
-	if err := fl.Parse(args[1:]); err != nil || fl.NArg() > 0 || (*file == "") == (*dir == "") {
+	opencode := fl.Bool("opencode", false, "read OpenCode's own database instead of Claude Code transcripts")
+	dbPath := fl.String("db", "", "with --opencode: the database (default: OpenCode's own path)")
+	since := fl.String("since", "", "skip work last changed before this date (YYYY-MM-DD)")
+	err := fl.Parse(args[1:])
+	sources := 0
+	for _, on := range []bool{*file != "", *dir != "", *opencode} {
+		if on {
+			sources++
+		}
+	}
+	if err != nil || fl.NArg() > 0 || sources != 1 || (*dbPath != "" && !*opencode) {
 		fmt.Fprint(stderr, sessionsUsage)
 		return 2
 	}
@@ -550,31 +569,44 @@ func runSessions(args []string, env func(string) string, stdout, stderr io.Write
 	}
 	client := pushClient{base: base, token: token, workspace: env("DONEWHEN_WORKSPACE"),
 		http: &http.Client{Timeout: 30 * time.Second}}
+	ctx := context.Background()
 
-	var list []transcript
+	if *opencode {
+		path := *dbPath
+		if path == "" {
+			path = opencodeDBPath(env)
+		}
+		if path == "" {
+			fmt.Fprintln(stderr, "cannot locate the OpenCode database: pass --db")
+			return 1
+		}
+		return pushOpencode(ctx, client, path, sinceT, stdout, stderr)
+	}
+
+	var found []transcript
 	if *file != "" {
 		t := transcriptAt(*file)
 		if t.whole && !isSubagentTranscript(*file) {
 			fmt.Fprintf(stderr, "%s is not a transcript: under subagents/ only agent-*.jsonl files are (journal.jsonl is not)\n", *file)
 			return 2
 		}
-		list = []transcript{t}
+		found = []transcript{t}
 	} else {
-		found, err := findTranscripts(*dir)
+		got, err := findTranscripts(*dir)
 		if err != nil {
 			fmt.Fprintf(stderr, "read %s: %v\n", *dir, err)
 			return 1
 		}
-		for _, t := range found {
+		for _, t := range got {
 			if sinceT.IsZero() || !t.lastChanged().Before(sinceT) {
-				list = append(list, t)
+				found = append(found, t)
 			}
 		}
 	}
 
 	failed := false
-	ctx := context.Background()
-	for _, t := range list {
+	var send []pending
+	for _, t := range found {
 		s, msgs, agents, ok, err := readTranscript(t)
 		if err != nil {
 			fmt.Fprintf(stderr, "failed %s: %v\n", t.main, err)
@@ -584,9 +616,33 @@ func runSessions(args []string, env func(string) string, stdout, stderr io.Write
 		if !ok {
 			continue // nothing a model said: nothing to record
 		}
-		saved, err := client.push(ctx, s, msgs, agents)
+		send = append(send, pending{session: s, msgs: msgs, agents: agents, label: s.ExternalID})
+	}
+	if pushAll(ctx, client, stdout, stderr, send) != 0 {
+		failed = true
+	}
+	if failed {
+		return 1
+	}
+	return 0
+}
+
+// pending is one session ready to send.
+type pending struct {
+	session models.AgentSession
+	msgs    []models.SessionMessage
+	agents  []agentPayload
+	label   string // what an error names
+}
+
+// pushAll sends every session and returns the exit code: 1 when any failed.
+// A push is additive, so sending a session twice changes nothing.
+func pushAll(ctx context.Context, client pushClient, stdout, stderr io.Writer, list []pending) int {
+	failed := false
+	for _, p := range list {
+		saved, err := client.push(ctx, p.session, p.msgs, p.agents)
 		if err != nil {
-			fmt.Fprintf(stderr, "failed %s: %v\n", s.ExternalID, err)
+			fmt.Fprintf(stderr, "failed %s: %v\n", p.label, err)
 			failed = true
 			continue
 		}

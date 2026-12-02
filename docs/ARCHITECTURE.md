@@ -44,7 +44,7 @@ flowchart LR
 
 ## Commands
 
-`cmd/donewhen/main.go` is the only entry point. Sub-commands: `serve` (default), `migrate`, `mcp` (MCP over stdio), `token`, `user`, `workspace`, `genvapid`, and `sessions push` (sends Claude Code token usage to a server, see [SESSIONS.md](SESSIONS.md)).
+`cmd/donewhen/main.go` is the only entry point. Sub-commands: `serve` (default), `migrate`, `mcp` (MCP over stdio), `token`, `user`, `workspace`, `genvapid`, and `sessions push` (sends Claude Code or OpenCode token usage to a server, see [SESSIONS.md](SESSIONS.md)).
 
 The settings come from `DONEWHEN_*` environment variables. `internal/config/config.go` reads them.
 

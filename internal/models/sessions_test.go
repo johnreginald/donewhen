@@ -69,3 +69,37 @@ func TestMessageCost(t *testing.T) {
 		t.Fatalf("tokens = %d", got)
 	}
 }
+
+// The non-Claude rows are keyed `provider/model` and were checked against the
+// cost OpenCode recorded for the same tokens. Reasoning counts as output.
+func TestOpencodeModelPrices(t *testing.T) {
+	for _, c := range []struct {
+		model     string
+		in, out   int64
+		reasoning int64
+		cacheRead int64
+		want      float64
+	}{
+		{"deepseek/deepseek-flash", 2_656_947, 976_961, 822_555, 544_382_208, 3.1114},
+		{"deepseek/deepseek-v4-pro", 691_221, 61_857, 243_837, 45_419_008, 2.0607},
+		{"zro/deepseek-v4.1-flash", 134_101, 2_690, 1_182, 507_904, 0.0496},
+	} {
+		m := SessionMessage{Model: c.model, InputTokens: c.in, OutputTokens: c.out + c.reasoning, CacheReadTokens: c.cacheRead}
+		if got := MessageCost(m); math.Abs(got-c.want) > 1e-4 {
+			t.Errorf("%s = %.4f, want %.4f (OpenCode recorded it)", c.model, got, c.want)
+		}
+	}
+	// A model a plan includes, with a row, is priced at the model's published
+	// rate: the plan's own $0 is not a price.
+	plan := SessionMessage{Model: "opencode-go/deepseek-v4.1-flash", InputTokens: 97_946_975,
+		OutputTokens: 26_655_657, CacheReadTokens: 8_753_694_142}
+	if got := MessageCost(plan); math.Abs(got-56.9465) > 1e-4 {
+		t.Fatalf("plan model cost = %.4f, want 56.9465", got)
+	}
+	// A model with no row is still free: `-free` variants are not a listed
+	// model by prefix, they carry their own id.
+	free := SessionMessage{Model: "opencode/space-bunny-free", InputTokens: 21_835_556, CacheReadTokens: 930_898_436}
+	if got := MessageCost(free); got != 0 {
+		t.Fatalf("unlisted model cost = %v, want 0", got)
+	}
+}

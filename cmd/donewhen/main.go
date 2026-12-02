@@ -10,7 +10,7 @@
 //	donewhen workspace ...         list/create workspaces and grant access
 //	donewhen demo [--workspace s]  seed a sample "Demo" workspace
 //	donewhen genvapid              print a fresh VAPID keypair
-//	donewhen sessions push ...     send Claude Code session token usage to a server
+//	donewhen sessions push ...     send Claude Code or OpenCode session token usage to a server
 //	donewhen handoff import ...    save a Markdown file as a project's next handoff version
 package main
 
@@ -94,6 +94,7 @@ usage:
 
   donewhen sessions push --file <transcript.jsonl>          send one Claude Code session's token usage
   donewhen sessions push --dir <dir> [--since YYYY-MM-DD]   send every session under a folder
+  donewhen sessions push --opencode [--db <path>]           send every OpenCode session
                                  (env DONEWHEN_URL, DONEWHEN_TOKEN, DONEWHEN_WORKSPACE; see docs/SESSIONS.md)
 
   donewhen demo [--workspace <slug>]           seed a sample workspace (needs a user; safe to repeat)

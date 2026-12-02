@@ -46,6 +46,26 @@ var modelPrices = map[string]ModelPrice{
 
 	"claude-haiku-5-5": {Input: 0.10, Output: 0.50, CacheRead: 0.01},
 	"claude-haiku-4":   {Input: 1, Output: 5, CacheRead: 0.10},
+
+	// Models other than Claude are keyed `provider/model`, so two providers
+	// that serve one model id at different prices stay apart. The OpenCode
+	// importer sends its model this way. Reasoning tokens are counted as
+	// output, which is what these providers charge for them.
+	//
+	// Only models whose price a recorded OpenCode total confirmed are listed:
+	// the two DeepSeek ids matched a recorded cost to five decimals. A model
+	// OpenCode bills at $0 has no row on purpose — an unknown model costs 0,
+	// and a row would price tokens a plan already paid for. Check a recorded
+	// total under /sessions against these before adding another.
+	"deepseek/deepseek-flash":  {Input: 0.15, Output: 0.60, CacheRead: 0.003},
+	"deepseek/deepseek-v4-pro": {Input: 0.66, Output: 1.98, CacheRead: 0.022},
+	"zro/deepseek-v4.1-flash":  {Input: 0.30, Output: 1.10, CacheRead: 0.01},
+	// A plan that includes these tokens records a cost of 0, and the importer
+	// leaves a 0 to this table, so the list price below is what a session on
+	// the OpenCode Go plan is charged. A `-free` variant of a listed model
+	// needs its own row: the longest prefix wins, so without one it would
+	// inherit the price of the model it is named after.
+	"opencode-go/deepseek-v4.1-flash": {Input: 0.15, Output: 0.60, CacheRead: 0.003},
 }
 
 // PriceFor returns the price of a model by the longest matching prefix.
