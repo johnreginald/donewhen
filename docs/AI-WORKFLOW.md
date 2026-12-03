@@ -45,7 +45,7 @@ All tools are in `internal/mcp/`. Each tool accepts an optional `workspace` argu
 | Comments and decisions | `list_comments`, `save_comment` (`kind: "decision"` records a choice made on the ticket) |
 | States and labels | `list_issue_statuses`, `get_issue_status`, `list_issue_labels`, `create_issue_label` |
 | Done-when | `get_criteria`, `set_criteria`, `check_criterion` |
-| Record | `link_commit`, `set_issue_dev`, `save_document`, `list_documents`, `get_document`, `get_activity`, `list_issues_missing_docs` |
+| Record | `link_commit`, `set_issue_dev`, `save_document`, `list_documents`, `get_document`, `delete_document`, `get_activity`, `list_issues_missing_docs` |
 | Workspaces and people | `list_workspaces`, `save_workspace`, `get_user` |
 
 These are example calls, one for each job. The arguments are in JSON.

@@ -30,7 +30,7 @@ The hard rules (confirm before creating, the checklist gates In Review and Done,
 | What to take next | `next_issues` (the critical path first) |
 | Labels and states | `list_issue_labels`, `create_issue_label`, `list_issue_statuses` |
 | Done-when | `get_criteria`, `set_criteria`, `check_criterion` |
-| Record | `link_commit`, `save_document`, `set_issue_dev`, `get_activity`, `list_issues_missing_docs` |
+| Record | `link_commit`, `save_document`, `delete_document`, `set_issue_dev`, `get_activity`, `list_issues_missing_docs` |
 
 ## Writing a ticket
 

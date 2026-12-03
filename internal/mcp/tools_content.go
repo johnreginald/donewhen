@@ -216,6 +216,26 @@ func (d *deps) registerContent(s *server.MCPServer) {
 		return jsonResult(saved)
 	})
 
+	s.AddTool(mcp.NewTool("delete_document",
+		mcp.WithDescription("Delete a document by id. Irreversible; pass the document id from list_documents or get_document."),
+		mcp.WithString("id", mcp.Required(), mcp.Description("Document id")),
+		wsArg(),
+	), func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		id, err := req.RequireString("id")
+		if err != nil {
+			return mcp.NewToolResultError(err.Error()), nil
+		}
+		wsID, err := d.scopeOne(ctx, req, documentRef(id))
+		if err != nil {
+			return toolErr(err), nil
+		}
+		if err := d.store.DeleteDocument(ctx, wsID, id); err != nil {
+			return toolErr(err), nil
+		}
+		d.svc.Bus.Publish(events.Event{Type: events.DocumentDeleted, WorkspaceID: wsID, DocumentID: id})
+		return jsonResult(map[string]string{"status": "deleted", "id": id})
+	})
+
 	// ---- handoff ----
 	s.AddTool(mcp.NewTool("get_handoff",
 		mcp.WithDescription("Read a project's handoff: the note the last session left for the next one. "+
