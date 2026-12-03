@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { moduleIdOf, areaOf, domainGroupIdOf, groupDocs, matchesDoc, isOpen, groupKeys, readPrefs, writePrefs } from './docgroups.js';
+import { moduleIdOf, epicOf, areaOf, domainGroupIdOf, groupDocs, matchesDoc, isOpen, groupKeys, readPrefs, writePrefs } from './docgroups.js';
 
 const initiatives = [
 	{ id: 'ini-pos', name: 'POS' },
@@ -143,14 +143,13 @@ test('groupKeys lists every module and area key', () => {
 test('prefs round-trip per workspace and fall back when storage fails', () => {
 	const mem = new Map();
 	const store = { getItem: (k) => mem.get(k) ?? null, setItem: (k, v) => mem.set(k, String(v)) };
-	writePrefs(store, 'ws1', { mode: 'none', collapsed: new Set(['m:ini-pos']) });
-	const p = readPrefs(store, 'ws1');
-	assert.equal(p.mode, 'none');
-	assert.deepEqual([...p.collapsed], ['m:ini-pos']);
+	writePrefs(store, 'ws1', new Set(['m:ini-pos']));
+	assert.deepEqual([...readPrefs(store, 'ws1')], ['m:ini-pos']);
 	// another workspace is untouched
-	const q = readPrefs(store, 'ws2');
-	assert.equal(q.mode, 'module');
-	assert.equal(q.collapsed.size, 0);
+	assert.equal(readPrefs(store, 'ws2').size, 0);
+	// an old saved mode is ignored, its folded groups still load
+	mem.set('donewhen.artifacts.prefs.ws4', JSON.stringify({ mode: 'module', collapsed: ['e:ini-pos:ep-core'] }));
+	assert.deepEqual([...readPrefs(store, 'ws4')], ['e:ini-pos:ep-core']);
 	// broken storage → defaults, everything open; writing does not throw
 	const bad = {
 		getItem: () => {
@@ -160,13 +159,14 @@ test('prefs round-trip per workspace and fall back when storage fails', () => {
 			throw new Error('blocked');
 		}
 	};
-	const r = readPrefs(bad, 'ws1');
-	assert.equal(r.mode, 'module');
-	assert.equal(r.collapsed.size, 0);
-	assert.doesNotThrow(() => writePrefs(bad, 'ws1', { mode: 'none', collapsed: new Set() }));
+	assert.equal(readPrefs(bad, 'ws1').size, 0);
+	assert.doesNotThrow(() => writePrefs(bad, 'ws1', new Set()));
 	// junk JSON → defaults
 	mem.set('donewhen.artifacts.prefs.ws3', '{not json');
-	assert.equal(readPrefs(store, 'ws3').mode, 'module');
+	assert.equal(readPrefs(store, 'ws3').size, 0);
+	// junk collapsed entries are dropped
+	mem.set('donewhen.artifacts.prefs.ws5', JSON.stringify({ collapsed: [1, 'm:x', null] }));
+	assert.deepEqual([...readPrefs(store, 'ws5')], ['m:x']);
 });
 
 test('domain group must be named domain AND exclusive', () => {
@@ -198,4 +198,61 @@ test('a non-domain label next to a domain label: the domain label decides the ar
 	// label order does not matter
 	const g2 = groupDocs([doc('mix', { issueId: 'is-245', labels: [...labels].reverse() })], ctx);
 	assert.deepEqual(g2[0].areas.map((a) => a.name), ['Purchase & stock']);
+});
+
+test('epic: the document epic is its own, else its issue epic; else none', () => {
+	assert.equal(epicOf(doc('a', { projectId: 'ep-core' }), ctx), 'ep-core');
+	assert.equal(epicOf(doc('b', { issueId: 'is-245' }), ctx), 'ep-backend');
+	assert.equal(epicOf(doc('c', { issueId: 'unknown' }), ctx), '');
+	assert.equal(epicOf(doc('d'), ctx), '');
+	// raw lists work like an index
+	assert.equal(epicOf(doc('e', { issueId: 'is-245' }), { projects, issues }), 'ep-backend');
+});
+
+test('group by epic: project → epic → documents, No epic last, e: keys', () => {
+	const g = groupDocs(
+		[
+			doc('be', { issueId: 'is-245' }),
+			doc('core', { projectId: 'ep-core' }),
+			doc('loose', { initiativeId: 'ini-pos' })
+		],
+		{ ...ctx, dimension: 'epic' }
+	);
+	assert.deepEqual(g.map((m) => m.name), ['POS', 'Finance']);
+	// the issue's epic decides the sub-group, not its domain label
+	assert.deepEqual(g[0].areas.map((a) => a.name), ['POS backend', 'No epic']);
+	assert.deepEqual(g[0].areas.map((a) => a.key), ['e:ini-pos:ep-backend', 'e:ini-pos:']);
+	assert.deepEqual(g[0].areas[1].docs.map((d) => d.id), ['loose']);
+	assert.deepEqual(g[1].areas.map((a) => a.name), ['Core accounting']);
+	assert.deepEqual(g[0].areas[0].docs.map((d) => d.id), ['be']);
+});
+
+test('group by epic: an overview with no epic stays at the top of the project', () => {
+	const g = groupDocs(
+		[
+			doc('ov', { initiativeId: 'ini-pos', type: 'overview' }),
+			doc('isov', { issueId: 'is-245', type: 'overview' })
+		],
+		{ ...ctx, dimension: 'epic' }
+	);
+	assert.deepEqual(g[0].overviews.map((d) => d.id), ['ov']);
+	assert.deepEqual(g[0].areas.map((a) => a.name), ['POS backend']);
+	assert.deepEqual(g[0].areas[0].docs.map((d) => d.id), ['isov']);
+});
+
+test('group by epic: an unknown epic id and epic collapse keys', () => {
+	const g = groupDocs([doc('x', { initiativeId: 'ini-pos', projectId: 'ep-gone' })], { ...ctx, dimension: 'epic' });
+	assert.deepEqual(g[0].areas.map((a) => a.name), ['Epic']);
+	assert.deepEqual(groupKeys(g).sort(), ['e:ini-pos:ep-gone', 'm:ini-pos'].sort());
+	assert.equal(isOpen('e:ini-pos:ep-gone', new Set(['e:ini-pos:ep-gone']), ''), false);
+	// an area key of the same module does not fold the epic group
+	assert.equal(isOpen('e:ini-pos:ep-gone', new Set(['a:ini-pos:l-X']), ''), true);
+});
+
+test('prefs keep folded groups only', () => {
+	const mem = new Map();
+	const store = { getItem: (k) => mem.get(k) ?? null, setItem: (k, v) => mem.set(k, String(v)) };
+	writePrefs(store, 'ws9', new Set(['e:ini-pos:ep-core']));
+	assert.deepEqual([...readPrefs(store, 'ws9')], ['e:ini-pos:ep-core']);
+	assert.equal(JSON.parse(mem.get('donewhen.artifacts.prefs.ws9')).mode, undefined);
 });

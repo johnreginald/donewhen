@@ -1,10 +1,12 @@
-// Grouping for the Artifacts page: module (initiative) → area (the document's
-// label in the exclusive `domain` group) → documents, overviews first.
+// Grouping for the Artifacts page: module (initiative) → sub-group → documents,
+// overviews first. The sub-group is the document's label in the exclusive
+// `domain` group, or its epic ("Group by Epic").
 // Pure functions, so the page stays thin and this file is unit-tested.
 
 const RESEARCH_AREA = 'research & decisions';
 const NO_MODULE = 'No module';
 const NO_AREA = 'No area';
+const NO_EPIC = 'No epic';
 
 // domainGroupIdOf picks the area group: named `domain` AND exclusive, so a
 // document can never hold two areas. '' when the workspace has none.
@@ -43,6 +45,13 @@ export function areaOf(doc, domainGroupId) {
 	return (doc.labels || []).find((l) => l.groupId === domainGroupId) || null;
 }
 
+// epicOf returns the document's epic id: its own, else its issue's epic. '' = no epic.
+export function epicOf(doc, ctx) {
+	if (doc.projectId) return doc.projectId;
+	const { issueById } = ctx.epicById ? ctx : indexFor(ctx);
+	return (doc.issueId && issueById.get(doc.issueId)?.projectId) || '';
+}
+
 // Overview first, then newest first.
 function byOverviewThenNewest(a, b) {
 	const ov = (d) => (d.type === 'overview' ? 0 : 1);
@@ -50,25 +59,28 @@ function byOverviewThenNewest(a, b) {
 }
 
 // groupDocs builds [{ id, key, name, count, overviews, areas: [{ id, key, name, count, docs }] }].
+// The sub-group (`areas`, kept name) is the epic when dimension is 'epic'.
 // Modules follow the initiative order (the sidebar order), unknown ones after,
-// "No module" last. Areas are A–Z, "No area" last. A module-level overview
-// (overview type with no area, or in "Research & decisions") is shown once, at
-// the top of the module, and not again inside its area.
-export function groupDocs(docs, { initiatives = [], projects = [], issues = [], domainGroupId = '' }) {
+// "No module" last. Sub-groups are A–Z, "No area" / "No epic" last. A module-level
+// overview (overview type with no sub-group, or in "Research & decisions") is shown
+// once, at the top of the module, and not again inside its sub-group.
+export function groupDocs(docs, { initiatives = [], projects = [], issues = [], domainGroupId = '', dimension = 'area' }) {
 	const idx = indexFor({ projects, issues, initiatives });
+	const byEpic = dimension === 'epic';
 	const mods = new Map();
 	for (const d of docs) {
 		const mid = moduleIdOf(d, idx);
 		if (!mods.has(mid)) mods.set(mid, { overviews: [], areas: new Map(), count: 0 });
 		const m = mods.get(mid);
 		m.count++;
-		const area = areaOf(d, domainGroupId);
-		if (d.type === 'overview' && (!area || area.name.trim().toLowerCase() === RESEARCH_AREA)) {
+		const area = byEpic ? null : areaOf(d, domainGroupId);
+		const aid = byEpic ? epicOf(d, idx) : area?.id || '';
+		const name = byEpic ? (aid ? idx.epicById.get(aid)?.name || 'Epic' : NO_EPIC) : area?.name || NO_AREA;
+		if (d.type === 'overview' && (!aid || (!byEpic && name.trim().toLowerCase() === RESEARCH_AREA))) {
 			m.overviews.push(d);
 			continue;
 		}
-		const aid = area?.id || '';
-		if (!m.areas.has(aid)) m.areas.set(aid, { name: area?.name || NO_AREA, docs: [] });
+		if (!m.areas.has(aid)) m.areas.set(aid, { name, docs: [] });
 		m.areas.get(aid).docs.push(d);
 	}
 
@@ -83,7 +95,7 @@ export function groupDocs(docs, { initiatives = [], projects = [], issues = [], 
 			count: m.count,
 			overviews: [...m.overviews].sort(byOverviewThenNewest),
 			areas: [...m.areas.entries()]
-				.map(([aid, a]) => ({ id: aid, key: `a:${id}:${aid}`, name: a.name, count: a.docs.length, docs: [...a.docs].sort(byOverviewThenNewest) }))
+				.map(([aid, a]) => ({ id: aid, key: `${byEpic ? 'e' : 'a'}:${id}:${aid}`, name: a.name, count: a.docs.length, docs: [...a.docs].sort(byOverviewThenNewest) }))
 				.sort((a, b) => (a.id === '') - (b.id === '') || a.name.localeCompare(b.name))
 		}))
 		.sort((a, b) => rank(a.id) - rank(b.id) || a.name.localeCompare(b.name));
@@ -112,23 +124,21 @@ export function groupKeys(groups) {
 // ---- remembered per device and per workspace ----
 const prefsKey = (wsId) => `donewhen.artifacts.prefs.${wsId}`;
 
+// readPrefs returns the folded group keys; the mode is always epic now, so an
+// old saved mode is ignored.
 export function readPrefs(storage, wsId) {
-	const fallback = { mode: 'module', collapsed: new Set() };
 	try {
 		const v = JSON.parse(storage.getItem(prefsKey(wsId)));
-		if (!v || typeof v !== 'object') return fallback;
-		return {
-			mode: v.mode === 'none' ? 'none' : 'module',
-			collapsed: new Set(Array.isArray(v.collapsed) ? v.collapsed.filter((k) => typeof k === 'string') : [])
-		};
+		if (!v || typeof v !== 'object') return new Set();
+		return new Set(Array.isArray(v.collapsed) ? v.collapsed.filter((k) => typeof k === 'string') : []);
 	} catch {
-		return fallback;
+		return new Set();
 	}
 }
 
-export function writePrefs(storage, wsId, { mode, collapsed }) {
+export function writePrefs(storage, wsId, collapsed) {
 	try {
-		storage.setItem(prefsKey(wsId), JSON.stringify({ mode, collapsed: [...collapsed] }));
+		storage.setItem(prefsKey(wsId), JSON.stringify({ collapsed: [...collapsed] }));
 	} catch {
 		/* storage blocked: the choice holds for this page only */
 	}

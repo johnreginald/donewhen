@@ -1,6 +1,6 @@
 <script>
 	import { onMount } from 'svelte';
-	import { aiName, activeWorkspace, labelGroups, archivedProjects } from '$lib/store.js';
+	import { aiName, activeWorkspace, archivedProjects } from '$lib/store.js';
 	import PageHeader from '$components/PageHeader.svelte';
 	import { page } from '$app/stores';
 	import { goto } from '$app/navigation';
@@ -12,7 +12,7 @@
 	import LabelPill from '$components/LabelPill.svelte';
 	import { rel } from '$lib/format.js';
 	import { checkMermaid, mermaidBlocks } from '$lib/markdown.js';
-	import { groupDocs, domainGroupIdOf, matchesDoc, isOpen, groupKeys, readPrefs, writePrefs } from '$lib/docgroups.js';
+	import { groupDocs, matchesDoc, isOpen, groupKeys, readPrefs, writePrefs } from '$lib/docgroups.js';
 
 	const TYPES = {
 		change: { label: 'Change', icon: '⟳', color: 'var(--accent)' },
@@ -276,25 +276,18 @@
 		return a && a.kind !== 'issue' ? a : null;
 	}
 
-	// ---- grouping: module → area → documents (BIZ-248) ----
-	// Mode and folded groups are kept per device and per workspace.
-	let groupMode = $state('module');
+	// ---- grouping: project → epic → documents ----
+	// Folded groups are kept per device and per workspace.
 	let collapsed = $state(new Set());
 	let prefsFor = null;
 	$effect(() => {
 		const ws = $activeWorkspace?.id;
 		if (!ws || ws === prefsFor) return;
 		prefsFor = ws;
-		const p = typeof localStorage === 'undefined' ? { mode: 'module', collapsed: new Set() } : readPrefs(localStorage, ws);
-		groupMode = p.mode;
-		collapsed = p.collapsed;
+		collapsed = typeof localStorage === 'undefined' ? new Set() : readPrefs(localStorage, ws);
 	});
 	function savePrefs() {
-		if (prefsFor && typeof localStorage !== 'undefined') writePrefs(localStorage, prefsFor, { mode: groupMode, collapsed });
-	}
-	function setMode(m) {
-		groupMode = m;
-		savePrefs();
+		if (prefsFor && typeof localStorage !== 'undefined') writePrefs(localStorage, prefsFor, collapsed);
 	}
 	function toggleGroup(key) {
 		const n = new Set(collapsed);
@@ -302,7 +295,6 @@
 		collapsed = n;
 		savePrefs();
 	}
-	const domainGroupId = $derived(domainGroupIdOf($labelGroups));
 	// DOM ids for aria-controls; group keys can hold any characters.
 	const panelId = (key) => 'grp-' + Array.from(key, (c) => (/[A-Za-z0-9_-]/.test(c) ? c : '_' + c.charCodeAt(0).toString(36))).join('');
 	// $issues follows the board filters; issueCache fills the gaps.
@@ -312,7 +304,7 @@
 			initiatives: $initiatives,
 			projects: [...$projects, ...$archivedProjects],
 			issues: knownIssues,
-			domainGroupId
+			dimension: 'epic'
 		})
 	);
 	const open_ = (key) => isOpen(key, collapsed, query);
@@ -537,14 +529,7 @@
 				</div>
 				<span class="sp1"></span>
 				<button class="tchip" class:on={aiOnly} onclick={() => (aiOnly = !aiOnly)}>✦ {$aiName} only</button>
-				<div class="seg" role="group" aria-label="Group documents">
-					<span class="seg-l">Group</span>
-					<button class="tchip" class:on={groupMode === 'module'} aria-pressed={groupMode === 'module'} onclick={() => setMode('module')}>Module</button>
-					<button class="tchip" class:on={groupMode === 'none'} aria-pressed={groupMode === 'none'} onclick={() => setMode('none')}>None</button>
-				</div>
-				{#if groupMode === 'module'}
-					<button class="tchip" disabled={!!query.trim() || !groups.length} onclick={toggleAll}>{anyOpen ? 'Collapse all' : 'Expand all'}</button>
-				{/if}
+				<button class="tchip" disabled={!!query.trim() || !groups.length} onclick={toggleAll}>{anyOpen ? 'Collapse all' : 'Expand all'}</button>
 			</div>
 
 			{#if loading && !docs.length}
@@ -566,52 +551,41 @@
 					<button class="btn primary" onclick={() => quickCapture.set(true)}>New issue</button>
 				</div>
 			{:else}
-				{#if groupMode === 'none'}
-					<div class="dlist">
-						<div class="dhead"><span></span><span>Title</span><span>Issue</span><span>Epic</span><span>Author</span><span>Updated</span></div>
-						{#each filtered as d (d.id)}
-							{@render row(d)}
-						{:else}
-							<div class="empty faint">No matches.</div>
-						{/each}
-					</div>
+				{#each groups as m (m.key)}
+					{@const mOpen = open_(m.key)}
+					<section class="mod">
+						<button class="mod-h" onclick={() => toggleGroup(m.key)} aria-expanded={mOpen} aria-controls={panelId(m.key)}>
+							<span class="chv" class:open={mOpen}>›</span>
+							<span class="mod-n">{m.name}</span>
+							<span class="cnt">{m.count}</span>
+						</button>
+						{#if mOpen}
+							<div class="dlist" id={panelId(m.key)}>
+								<div class="dhead"><span></span><span>Title</span><span>Issue</span><span>Epic</span><span>Author</span><span>Updated</span></div>
+								{#each m.overviews as d (d.id)}
+									{@render row(d)}
+								{/each}
+								{#each m.areas as a (a.key)}
+									{@const aOpen = open_(a.key)}
+									<button class="area-h" onclick={() => toggleGroup(a.key)} aria-expanded={aOpen} aria-controls={panelId(a.key)}>
+										<span class="chv" class:open={aOpen}>›</span>
+										<span class="area-n" class:faint={!a.id}>{a.name}</span>
+										<span class="cnt">{a.count}</span>
+									</button>
+									{#if aOpen}
+										<div class="area-b" id={panelId(a.key)}>
+											{#each a.docs as d (d.id)}
+												{@render row(d)}
+											{/each}
+										</div>
+									{/if}
+								{/each}
+							</div>
+						{/if}
+					</section>
 				{:else}
-					{#each groups as m (m.key)}
-						{@const mOpen = open_(m.key)}
-						<section class="mod">
-							<button class="mod-h" onclick={() => toggleGroup(m.key)} aria-expanded={mOpen} aria-controls={panelId(m.key)}>
-								<span class="chv" class:open={mOpen}>›</span>
-								<span class="mod-n">{m.name}</span>
-								<span class="cnt">{m.count}</span>
-							</button>
-							{#if mOpen}
-								<div class="dlist" id={panelId(m.key)}>
-									<div class="dhead"><span></span><span>Title</span><span>Issue</span><span>Epic</span><span>Author</span><span>Updated</span></div>
-									{#each m.overviews as d (d.id)}
-										{@render row(d)}
-									{/each}
-									{#each m.areas as a (a.key)}
-										{@const aOpen = open_(a.key)}
-										<button class="area-h" onclick={() => toggleGroup(a.key)} aria-expanded={aOpen} aria-controls={panelId(a.key)}>
-											<span class="chv" class:open={aOpen}>›</span>
-											<span class="area-n" class:faint={!a.id}>{a.name}</span>
-											<span class="cnt">{a.count}</span>
-										</button>
-										{#if aOpen}
-											<div class="area-b" id={panelId(a.key)}>
-												{#each a.docs as d (d.id)}
-													{@render row(d)}
-												{/each}
-											</div>
-										{/if}
-									{/each}
-								</div>
-							{/if}
-						</section>
-					{:else}
-						<div class="dlist"><div class="empty faint">No matches.</div></div>
-					{/each}
-				{/if}
+					<div class="dlist"><div class="empty faint">No matches.</div></div>
+				{/each}
 			{/if}
 		</div>
 	{/if}
@@ -686,8 +660,6 @@
 	.d-tt { overflow: hidden; text-overflow: ellipsis; }
 	.ovtag { flex: none; font-family: var(--mono); font-weight: 500; font-size: var(--t-xs); color: var(--st-ready); background: color-mix(in srgb, var(--st-ready) 14%, var(--surface)); border-radius: 999px; padding: 0 7px; height: 17px; display: inline-flex; align-items: center; }
 
-	.seg { display: inline-flex; align-items: center; gap: 6px; }
-	.seg-l { font-size: var(--t-xs); color: var(--ink-3); }
 	.tchip:disabled { opacity: 0.5; }
 	.mod { flex: none; margin-bottom: 14px; }
 	.mod-h { display: flex; align-items: center; gap: 8px; width: 100%; padding: 2px 2px 8px; background: none; border: none; text-align: left; font: 600 var(--t-xs) var(--mono); color: var(--ink-3); text-transform: uppercase; letter-spacing: 0.05em; }
